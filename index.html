@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14171c">
+<title>Dota Помічник</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icons/icon-192.png" alt=""><div><b>Dota Помічник</b><small id="patch">завантаження даних…</small></div></div>
+  <button id="btnSettings" class="icon-btn" aria-label="Налаштування">⚙️</button>
+</header>
+
+<main>
+  <section class="card" id="lineup">
+    <div class="input-row">
+      <button id="btnPhoto" class="pill">📷 Фото</button>
+      <button id="btnVoice" class="pill">🎤 Голос</button>
+      <button id="btnText" class="pill">✍️ Текст</button>
+      <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
+    </div>
+    <div id="textPanel" class="text-panel" hidden>
+      <textarea id="lineupText" rows="3" placeholder="Напр.: я джагер, з нами ліон і пудж, проти ам, ліна, рікі, фантомка, некр"></textarea>
+      <div class="row"><button id="btnParse" class="btn">Розпізнати героїв</button><span id="parseNote" class="muted"></span></div>
+    </div>
+
+    <h3>Мій герой</h3>
+    <div class="me-row">
+      <div class="slot big" data-side="me" data-i="0"></div>
+      <label class="pos">Позиція
+        <select id="pos"><option value="">авто</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+      </label>
+    </div>
+    <h3 class="ally">Союзники</h3>
+    <div class="slots" id="allies"></div>
+    <h3 class="enemy">Вороги</h3>
+    <div class="slots" id="enemies"></div>
+    <div class="row gap">
+      <button id="btnBuild" class="btn primary" disabled>⚡ Скласти збірку</button>
+      <button id="btnClear" class="btn ghost">Очистити</button>
+    </div>
+  </section>
+
+  <section class="card" id="result" hidden>
+    <div id="summary"></div>
+    <div class="tabs" id="tabs">
+      <button data-b="classic" class="on">🛡️ Класична</button>
+      <button data-b="defensive">🧱 Захисна</button>
+      <button data-b="experimental">🧪 Експеримент</button>
+    </div>
+    <div class="src-toggle" id="srcToggle" hidden>
+      <button data-s="ai" class="on">🧠 AI-версія</button><button data-s="stat">📊 Статистика</button>
+    </div>
+    <div id="buildView"></div>
+    <div id="aiBox"></div>
+    <div class="row gap">
+      <button id="btnChoose" class="btn">✅ Граю цю гілку</button>
+      <button id="btnAI" class="btn ghost">🧠 Запитати AI</button>
+    </div>
+  </section>
+
+  <section class="card" id="historyCard">
+    <div class="row between"><h3>Історія і результати</h3><button id="btnCheck" class="btn small">Перевірити результати</button></div>
+    <div id="branchStats" class="muted"></div>
+    <div id="history"></div>
+  </section>
+  <p class="foot muted">Дані: OpenDota · AI: Google Gemini (безкоштовний ключ). Програма нічого не читає з клієнта гри.</p>
+</main>
+
+<div class="modal" id="picker" hidden>
+  <div class="sheet">
+    <div class="row"><input id="pickSearch" placeholder="Пошук: ам, пудж, invoker…" autocomplete="off"><button class="icon-btn" data-close>✕</button></div>
+    <div id="pickGrid" class="grid"></div>
+    <button id="pickRemove" class="btn ghost small">Прибрати героя зі слоту</button>
+  </div>
+</div>
+
+<div class="modal" id="whoami" hidden>
+  <div class="sheet">
+    <div class="row between"><b>Натисни на свого героя</b><button class="icon-btn" data-close>✕</button></div>
+    <p class="muted">Порожні місця потім можна заповнити вручну.</p>
+    <h4 class="ally">Radiant</h4><div class="slots" id="wRad"></div>
+    <h4 class="enemy">Dire</h4><div class="slots" id="wDire"></div>
+  </div>
+</div>
+
+<div class="modal" id="settings" hidden>
+  <div class="sheet">
+    <div class="row between"><b>Налаштування</b><button class="icon-btn" data-close>✕</button></div>
+    <label>Steam ID (Friend ID з профілю Dota, або посилання на Steam-профіль)
+      <input id="sSteam" placeholder="напр. 123456789" inputmode="numeric"></label>
+    <p class="muted small">У Dota: Налаштування → Соціальні → увімкни «Expose Public Match Data», інакше OpenDota не бачить твоїх ігор.</p>
+    <label>Ключ Gemini API (безкоштовно)
+      <input id="sKey" placeholder="AIza…" autocomplete="off"></label>
+    <p class="muted small">Отримати: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Ключ зберігається тільки на цьому пристрої.</p>
+    <label>Модель Gemini
+      <input id="sModel" placeholder="gemini-flash-latest"></label>
+    <label class="check"><input type="checkbox" id="sAutoAI"> Автоматично питати AI після статистики</label>
+    <label>Мова голосу
+      <select id="sLang"><option value="uk-UA">Українська</option><option value="en-US">English</option></select></label>
+    <div class="row gap"><button id="sSave" class="btn primary">Зберегти</button><button id="sClearCache" class="btn ghost small">Очистити кеш даних</button></div>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+
+<script src="data.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
