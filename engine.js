@@ -227,8 +227,8 @@
   DH.threats = function (enemyIds) {
     const C = DH.C, T = DH.TAGS;
     const w = { magic: 0, phys: 0, invis: 0, illusions: 0, heal: 0, evasion: 0, disable: 0, passive: 0, escape: 0 };
-    const who = {}; Object.keys(w).forEach(k => who[k] = []);
-    const add = (k, v, h) => { w[k] += v; if (v >= 0.5 && !who[k].includes(h.name)) who[k].push(h.name); };
+    const who = {}, ids = {}; Object.keys(w).forEach(k => { who[k] = []; ids[k] = []; });
+    const add = (k, v, h) => { w[k] += v; if (v >= 0.5 && !who[k].includes(h.name)) { who[k].push(h.name); ids[k].push(h.id); } };
     const pierce = [];
     for (const id of enemyIds) {
       const h = C.heroById[id]; if (!h) continue;
@@ -247,12 +247,12 @@
       if (dis) add('disable', dis, h);
       if (T.passive.includes(h.key)) add('passive', 1, h);
       if (h.roles.includes('Escape')) add('escape', 0.7, h);
-      if (T.bkbPierce[h.key]) pierce.push({ hero: h.name, spell: T.bkbPierce[h.key] });
+      if (T.bkbPierce[h.key]) pierce.push({ hero: h.name, id: h.id, spell: T.bkbPierce[h.key] });
     }
     const thr = { magic: 1.6, phys: 1, invis: 1, illusions: 1, heal: 1, evasion: 1, disable: 2, passive: 1, escape: 1.4 };
     const list = [];
     for (const k of Object.keys(w)) {
-      if (w[k] >= thr[k]) list.push({ key: k, label: DH.COUNTERS[k].label, weight: +(w[k] / thr[k]).toFixed(2), heroes: who[k] });
+      if (w[k] >= thr[k]) list.push({ key: k, label: DH.COUNTERS[k].label, weight: +(w[k] / thr[k]).toFixed(2), heroes: who[k], ids: ids[k] });
     }
     list.sort((a, b) => b.weight - a.weight);
     return { list, raw: w, pierce };
@@ -323,11 +323,24 @@
     const classic = { start: [], early: [], mid: [], late: [] };
     let gold = 0;
     for (const x of L.start) { if (classic.start.length >= 6) break; if (gold + x.it.cost > 650) continue; gold += x.it.cost; classic.start.push(entry(x.it, 'популярний старт')); }
+    // готові предмети: без базових компонентів і без других чобіт
+    const BOOTS = new Set(['power_treads', 'phase_boots', 'arcane_boots', 'tranquil_boots', 'boots_of_bearing', 'guardian_greaves', 'boots']);
+    let hasBoots = false;
+    const okItem = (it, ph) => {
+      if (cons.has(it.key) || used.has(it.key)) return false;
+      if (it.qual === 'component' || it.qual === 'secret_shop') return false;
+      if (ph === 'early' && it.cost > 3000) return false;
+      if (BOOTS.has(it.key) && hasBoots) return false;
+      return true;
+    };
     const pick = (ph, n) => {
-      const arr = L[ph].filter(x => !cons.has(x.it.key) && !used.has(x.it.key) && x.it.qual !== 'component' || (ph === 'early' && !cons.has(x.it.key) && !used.has(x.it.key) && x.it.cost >= 400))
-        .map(x => ({ x, s: score(x) })).sort((a, b) => b.s - a.s).slice(0, n);
+      const arr = L[ph].filter(x => okItem(x.it, ph)).map(x => ({ x, s: score(x) })).sort((a, b) => b.s - a.s);
+      let k = 0;
       for (const { x } of arr) {
-        used.add(x.it.key);
+        if (k >= n) break;
+        if (!okItem(x.it, ph)) continue;
+        if (BOOTS.has(x.it.key)) hasBoots = true;
+        used.add(x.it.key); k++;
         const p = personalNote(ps, x.it.key);
         const share = Math.round((L.share[x.it.key] || 0) * 1000) / 10;
         classic[ph].push(entry(x.it, `береться часто (${share}% покупок)` + (p ? ` · твої ігри: ${p.w}/${p.g} перемог` : ''), { personal: p }));
@@ -391,7 +404,53 @@
     exp.late = [expItems[1], expItems[2], classic.late[0]].filter(Boolean);
     const de = new Set(); for (const p of ['early', 'mid', 'late']) exp[p] = exp[p].filter(e => !de.has(e.key) && de.add(e.key));
 
-    return { core, threats: thr, builds: { classic, defensive, experimental: exp } };
+    return { core, threats: thr, share: L.share, builds: { classic, defensive, experimental: exp } };
+  };
+
+  // Короткі назви загроз з іконками
+  DH.TAG_INFO = {
+    magic: ['🔮', 'Магічна шкода'], phys: ['🗡️', 'Фізичний керрі'], invis: ['👻', 'Невидимість'], illusions: ['👥', 'Ілюзії / саммони'],
+    heal: ['💚', 'Лікування'], evasion: ['💨', 'Ухилення'], disable: ['🌀', 'Контроль / сайленс'], passive: ['🛡️', 'Сильні пасивки'], escape: ['🏃', 'Мобільність']
+  };
+  // Найкращі контр-предмети проти набору загроз з урахуванням ролі та звичок героя
+  DH.rankCounters = function (tagKeys, core, share, n) {
+    const C = DH.C; const cand = {};
+    for (const t of tagKeys) for (const [key, r, why] of (DH.COUNTERS[t] || { items: [] }).items) {
+      const it = C.items[key]; if (!it || it.cost <= 0) continue;
+      const sh = (share || {})[key] || 0;
+      const fit = sh > 0 ? 1 + Math.min(sh * 25, 2) : (r === 'any' || (r === 'core') === core ? 0.6 : 0.15);
+      const c = cand[key] || (cand[key] = { it, s: 0, why: [] });
+      c.s += fit; c.why.push(why);
+    }
+    return Object.values(cand).sort((a, b) => b.s - a.s).slice(0, n || 3).map(c => entry(c.it, [...new Set(c.why)].join('; '), { counter: true }));
+  };
+  // Усе про одного ворога
+  DH.enemyInfo = function (id, core, share) {
+    const C = DH.C, T = DH.TAGS; const h = C.heroById[id]; if (!h) return null;
+    const pr = DH.PROFILE[h.key] || [0, 0, 0]; const tot = pr[0] + pr[1] + pr[2];
+    const isPhys = T.physCarry.includes(h.key) || (h.roles.includes('Carry') && h.attr === 'agi');
+    const tags = [];
+    if (isPhys) tags.push('phys'); else if (tot && pr[0] / tot >= 0.5) tags.push('magic');
+    for (const k of ['invis', 'illusions', 'heal', 'evasion', 'passive']) if (T[k].includes(h.key)) tags.push(k);
+    if (T.summons.includes(h.key) && !tags.includes('illusions')) tags.push('illusions');
+    if (T.silence.includes(h.key) || T.hex.includes(h.key) || h.roles.includes('Disabler')) tags.push('disable');
+    if (h.roles.includes('Escape')) tags.push('escape');
+    return { hero: h, tags, counters: DH.rankCounters(tags, core, share, 3), pierce: T.bkbPierce[h.key] || null };
+  };
+  // Профіль для Кабінету
+  DH.fetchProfile = async function (acc) {
+    if (!acc) return null;
+    const [p, wl, heroes] = await Promise.all([
+      cached(`${OD}/players/${acc}`, 60),
+      cached(`${OD}/players/${acc}/wl`, 60).catch(() => null),
+      cached(`${OD}/players/${acc}/heroes`, 60).catch(() => null)
+    ]);
+    if (!p || !p.profile) throw new Error('Профіль не знайдено. Перевір Friend ID і чи увімкнено «Expose Public Match Data»');
+    return {
+      name: p.profile.personaname, avatar: p.profile.avatarmedium || p.profile.avatar, rank: DH.rankName(p.rank_tier),
+      w: wl ? wl.win : null, l: wl ? wl.lose : null,
+      top: Array.isArray(heroes) ? heroes.filter(r => r.games).sort((a, b) => b.games - a.games).slice(0, 5).map(r => ({ id: +r.hero_id, g: r.games, w: r.win })) : []
+    };
   };
 
   DH.matchupInfo = function (ctx) {
@@ -417,50 +476,118 @@
 
   // ---------- Gemini ----------
   DH.MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
-  DH.gemini = async function (key, parts, model) {
+  const GEM = 'https://generativelanguage.googleapis.com/v1beta';
+  // opt: { schema, media: 'MEDIA_RESOLUTION_HIGH', temperature }
+  DH.gemini = async function (key, parts, model, opt) {
+    opt = opt || {};
     const models = model ? [model, ...DH.MODELS.filter(m => m !== model)] : DH.MODELS;
+    const post = (m, gc) => (DH.fetch || root.fetch)(`${GEM}/models/${m}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: gc })
+    });
     let lastErr;
     for (const m of models) {
-      const r = await (DH.fetch || root.fetch)(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(key)}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3 } })
-      });
+      const base = { responseMimeType: 'application/json', temperature: opt.temperature ?? 0.3 };
+      const gc = Object.assign({}, base);
+      if (opt.schema) gc.responseSchema = opt.schema;
+      if (opt.media) gc.mediaResolution = opt.media;
+      let r = await post(m, gc);
+      // якщо модель не підтримує схему чи роздільність — повторюємо простим запитом
+      if (r.status === 400 && (opt.schema || opt.media)) r = await post(m, base);
       if (r.status === 404) { lastErr = new Error('Модель ' + m + ' недоступна'); continue; }
       if (r.status === 429) throw new Error('Безкоштовний ліміт Gemini вичерпано — зачекай хвилину (або до завтра)');
-      if (r.status === 400 || r.status === 403) { const t = await r.text(); throw new Error('Gemini відхилив запит (перевір ключ): ' + t.slice(0, 160)); }
-      if (!r.ok) { lastErr = new Error('Gemini: помилка ' + r.status); continue; }
+      if (r.status === 400 || r.status === 401 || r.status === 403) { const t = await r.text(); throw new Error('Gemini відхилив запит (перевір ключ у Кабінеті): ' + t.slice(0, 160)); }
+      if (!r.ok) { lastErr = new Error('Gemini: помилка ' + r.status + ' (сервер перевантажений?)'); continue; }
       const d = await r.json();
       const txt = ((d.candidates && d.candidates[0] && d.candidates[0].content && d.candidates[0].content.parts) || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
-      try { return JSON.parse(txt.replace(/^```json|```$/g, '').trim()); } catch (e) { throw new Error('Gemini повернув незрозумілу відповідь'); }
+      try { return JSON.parse(txt.replace(/^\s*```(json)?|```\s*$/g, '').trim()); } catch (e) { lastErr = new Error('Gemini повернув незрозумілу відповідь'); continue; }
     }
     throw lastErr || new Error('Gemini недоступний');
   };
+  // Перевірка ключа: список моделей
+  DH.testKey = async function (key) {
+    const r = await (DH.fetch || root.fetch)(`${GEM}/models?pageSize=100`, { headers: { 'x-goog-api-key': key } });
+    if (r.status === 400 || r.status === 401 || r.status === 403) throw new Error('Ключ не підходить');
+    if (!r.ok) throw new Error('Gemini: помилка ' + r.status);
+    const d = await r.json();
+    return (d.models || []).map(m => m.name.replace('models/', '')).filter(n => /gemini/.test(n) && /flash|pro/.test(n));
+  };
+
   const names = () => DH.C.heroes.map(h => h.name).join(', ');
-  const byName = (n) => { if (!n) return null; const C = DH.C; const e = C.heroes.find(h => h.name.toLowerCase() === String(n).toLowerCase()); return e || (DH.matchHero(n) || {}).hero || null; };
+  // Назви + сленг, щоб Gemini розумів «джагер», «фантомка» тощо
+  const namesWithSlang = () => DH.C.heroes.map(h => { const a = (DH.ALIASES[h.key] || []).filter(x => /[а-яіїєґ]/i.test(x)); return a.length ? `${h.name} (${a.join(', ')})` : h.name; }).join('; ');
+  const heroEnum = () => ({ type: 'STRING', enum: DH.C.heroes.map(h => h.name).concat(['unknown']) });
+  const byName = (n) => { if (!n || n === 'unknown' || n === 'null') return null; const C = DH.C; const e = C.heroes.find(h => h.name.toLowerCase() === String(n).toLowerCase()); return e || (DH.matchHero(n) || {}).hero || null; };
   DH.heroByName = byName;
+  const uniqHeroes = (arr, skip) => { const seen = new Set(skip ? [skip.id] : []); return arr.filter(h => h && !seen.has(h.id) && seen.add(h.id)); };
+  const lineupSchema = (withTranscript) => {
+    const props = { me: heroEnum(), allies: { type: 'ARRAY', items: heroEnum() }, enemies: { type: 'ARRAY', items: heroEnum() } };
+    const order = ['me', 'allies', 'enemies'];
+    if (withTranscript) { props.transcript = { type: 'STRING' }; order.unshift('transcript'); }
+    return { type: 'OBJECT', properties: props, required: order, propertyOrdering: order };
+  };
+  const toLineup = (j) => {
+    const me = byName(j.me);
+    const allies = uniqHeroes((j.allies || []).map(byName), me).slice(0, 4);
+    const enemies = uniqHeroes((j.enemies || []).map(byName), me).filter(h => !allies.includes(h)).slice(0, 5);
+    return { me, allies, enemies, transcript: j.transcript || '' };
+  };
+  const LINEUP_RULES =
+`Визнач: якого героя грає сам гравець (me), його союзників (allies, до 4) і ворогів (enemies, до 5).
+Маркери: «я / граю / мій» — me; «з нами / у нас / союзники» — allies; «проти / вороги / у них» — enemies.
+Якщо маркерів немає: перший герой — me, далі союзники, а після слова «проти» — вороги.
+Гравці називають героїв сленгом, скороченнями, з помилками. Ось усі герої (у дужках — як їх часто називають):
+${'${SLANG}'}
+Пиши ТІЛЬКИ точні англійські назви з цього списку. Якщо героя не впізнав — "unknown" або пропусти. Не вигадуй.`;
 
   DH.aiParseText = async function (key, text, model) {
     const j = await DH.gemini(key, [{ text:
-`Користувач описує матч Dota 2 (може бути українською, сленгом, з помилками розпізнавання голосу).
-Визнач: якого героя грає він сам (me), союзників (allies, до 4) та ворогів (enemies, до 5).
-Використовуй ТІЛЬКИ точні назви з цього списку: ${names()}
-Якщо героя не вдалося визначити — не вигадуй.
-Відповідь — JSON: {"me": "назва або null", "allies": [..], "enemies": [..]}
-Текст: """${text}"""` }], model);
-    return { me: byName(j.me), allies: (j.allies || []).map(byName).filter(Boolean), enemies: (j.enemies || []).map(byName).filter(Boolean) };
+`Користувач описує матч Dota 2 (українською, сленгом, можливо з помилками голосового набору).
+${LINEUP_RULES.replace('${SLANG}', namesWithSlang())}
+Відповідь — JSON: {"me": "назва", "allies": [..], "enemies": [..]}
+Текст: """${text}"""` }], model, { schema: lineupSchema(false), temperature: 0.1 });
+    return toLineup(j);
+  };
+
+  // Голос: аудіо одразу йде в Gemini, який знає список героїв і сленг
+  DH.aiParseAudio = async function (key, b64, mime, model) {
+    const j = await DH.gemini(key, [
+      { text:
+`Це голосовий запис гравця Dota 2 (найчастіше українською, може бути суржик, російські чи англійські назви, сленг).
+Спершу запиши дослівно, що він сказав (transcript), назви героїв пиши так, як вони звучать.
+${LINEUP_RULES.replace('${SLANG}', namesWithSlang())}
+Відповідь — JSON: {"transcript": "...", "me": "назва", "allies": [..], "enemies": [..]}` },
+      { inline_data: { mime_type: mime, data: b64 } }
+    ], model, { schema: lineupSchema(true), temperature: 0.1 });
+    return toLineup(j);
   };
 
   DH.aiParsePhoto = async function (key, b64, mime, model) {
+    const slot = { type: 'OBJECT', properties: { look: { type: 'STRING' }, hero: heroEnum() }, required: ['look', 'hero'], propertyOrdering: ['look', 'hero'] };
+    const schema = { type: 'OBJECT', properties: { screen: { type: 'STRING' }, radiant: { type: 'ARRAY', items: slot }, dire: { type: 'ARRAY', items: slot } }, required: ['screen', 'radiant', 'dire'], propertyOrdering: ['screen', 'radiant', 'dire'] };
     const j = await DH.gemini(key, [
       { text:
-`Це фото або скріншот екрана Dota 2 (верхня панель з портретами героїв, екран драфту, завантаження або таблиця рахунку).
-Визнач 10 героїв: команда Radiant (зліва / зелена) і команда Dire (справа / червона), по порядку зліва направо.
-Використовуй ТІЛЬКИ точні назви з цього списку: ${names()}
-Якщо портрет не впізнаєш — пиши null на його місці.
-Відповідь — JSON: {"radiant": [5 назв або null], "dire": [5 назв або null]}` },
+`You are an expert Dota 2 hero recognizer. The image is usually a PHONE PHOTO OF A MONITOR (moire pattern, glare, perspective, blur), sometimes a screenshot.
+Possible screens:
+- In-game top bar: 5 small Radiant hero portraits LEFT of the game clock, 5 Dire portraits RIGHT of it.
+- Loading screen / strategy time: two rows of 5 large hero portraits or full hero models (Radiant first/left/top, Dire second/right/bottom).
+- Scoreboard (Tab): two tables, Radiant on top, Dire below, a hero portrait at the start of each row.
+- Draft / pick screen: hero portraits, often with hero names written as text.
+Steps:
+1. "screen": name which screen it is.
+2. For each of the 10 slots, in order left-to-right (or top-to-bottom), write "look": a short description of what you actually see in the portrait (colors, face, weapon, silhouette, any visible text), then "hero".
+3. If a hero name or player name with a hero name is written as text anywhere, trust the text over the picture.
+Use ONLY exact hero names from this list (current patch, includes new heroes): ${names()}
+If a portrait is empty, not picked yet or you are not confident — use "unknown". Never invent. Each hero can appear only once.
+Answer JSON: {"screen": "...", "radiant": [5 slots], "dire": [5 slots]}` },
       { inline_data: { mime_type: mime, data: b64 } }
-    ], model);
-    return { radiant: (j.radiant || []).map(byName), dire: (j.dire || []).map(byName) };
+    ], model, { schema, media: 'MEDIA_RESOLUTION_HIGH', temperature: 0.1 });
+    const pick = (arr) => (arr || []).slice(0, 5).map(x => byName(x && typeof x === 'object' ? x.hero : x));
+    const radiant = pick(j.radiant), dire = pick(j.dire);
+    // той самий герой двічі — залишаємо перший
+    const seen = new Set();
+    for (const a of [radiant, dire]) for (let i = 0; i < a.length; i++) { if (a[i] && seen.has(a[i].id)) a[i] = null; else if (a[i]) seen.add(a[i].id); }
+    return { radiant, dire, screen: j.screen || '' };
   };
 
   DH.aiBuilds = async function (key, ctx, res, model) {
@@ -492,8 +619,9 @@ ${ps ? `Мої ігри на цьому герої: ${ps.onHero.g}, перемо
 - experimental: нестандартна, але логічна ідея, яка може спрацювати саме в цьому матчі.
 Для кожного предмета дай коротку причину українською (до 12 слів).
 Також дай 3–5 коротких порад на матч українською (кого боятися, на що звернути увагу, коли купувати ключовий предмет).
+І для КОЖНОГО ворога — одну пораду (до 20 слів), як грати саме проти нього моїм героєм.
 Відповідь — JSON:
-{"classic":{"early":[{"item":"","why":""}],"mid":[...],"late":[...],"idea":""},"defensive":{...},"experimental":{...},"tips":["..."]}`;
+{"classic":{"early":[{"item":"","why":""}],"mid":[...],"late":[...],"idea":""},"defensive":{...},"experimental":{...},"tips":["..."],"enemies":[{"hero":"точна назва","tip":""}]}`;
     const j = await DH.gemini(key, [{ text: prompt }], model);
     const findItem = (n) => {
       if (!n) return null; const l = String(n).toLowerCase().trim();
@@ -505,7 +633,9 @@ ${ps ? `Мої ігри на цьому герої: ${ps.onHero.g}, перемо
       for (const p of ['early', 'mid', 'late']) ph[p] = (src[p] || []).map(x => { const it = findItem(x.item || x); return it ? entry(it, x.why || '', { personal: personalNote(ps, it.key), ai: true }) : null; }).filter(Boolean);
       out[b] = { phases: ph, idea: src.idea || '' };
     }
-    return { builds: out, tips: Array.isArray(j.tips) ? j.tips.slice(0, 6) : [] };
+    const enemyTips = {};
+    for (const x of (Array.isArray(j.enemies) ? j.enemies : [])) { const h = byName(x && x.hero); if (h && x.tip) enemyTips[h.id] = String(x.tip); }
+    return { builds: out, tips: Array.isArray(j.tips) ? j.tips.slice(0, 6).map(String) : [], enemyTips };
   };
 
   // ---------- історія та результати ----------
@@ -513,6 +643,7 @@ ${ps ? `Мої ігри на цьому герої: ${ps.onHero.g}, перемо
     all() { return store.get('dh:history') || []; },
     save(a) { store.set('dh:history', a.slice(0, 60)); },
     add(e) { const a = this.all(); a.unshift(e); this.save(a); return e; },
+    remove(id) { this.save(this.all().filter(x => x.id !== id)); },
     update(id, patch) { const a = this.all(); const e = a.find(x => x.id === id); if (e) Object.assign(e, patch); this.save(a); return e; }
   };
   DH.checkResults = async function (acc) {
