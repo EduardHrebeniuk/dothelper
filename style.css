@@ -66,6 +66,9 @@ textarea{resize:vertical}
 .hero div{font-size:10.5px;padding:2px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* Аналіз */
+/* Аналіз займає весь вільний простір, а кожна сторінка гортається сама */
+.view.analysis{flex:1;min-height:0;display:flex;flex-direction:column}
+.view.analysis[hidden]{display:none}
 .ana-head{flex:none;padding:8px 2px 0}
 .ana-head .hrow{display:flex;gap:12px;align-items:center}
 .ana-head img{width:58px;border-radius:7px}
@@ -76,7 +79,7 @@ textarea{resize:vertical}
 .seg button.on{background:var(--card2);color:var(--txt);box-shadow:inset 0 -2px 0 var(--acc)}
 .pager{flex:1;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;margin:0 -12px}
 .pager::-webkit-scrollbar{display:none}
-.page{flex:0 0 100%;scroll-snap-align:start;scroll-snap-stop:always;overflow-y:auto;padding:4px 12px 24px;overscroll-behavior:contain}
+.page{flex:0 0 100%;min-height:0;height:100%;scroll-snap-align:start;scroll-snap-stop:always;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;padding:4px 12px 24px;overscroll-behavior:contain}
 .empty-state{text-align:center;color:var(--mut);padding:40px 16px}
 .empty-state b{display:block;color:var(--txt);font-size:16px;margin-bottom:6px}
 

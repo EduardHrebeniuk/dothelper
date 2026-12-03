@@ -65,6 +65,7 @@
       $('#' + side).innerHTML = state[side].map((h, i) => `<div class="slot ${h ? 'filled' : ''}" data-side="${side}" data-i="${i}" style="${h ? `background-image:url(${heroImg(h)})` : ''}">${slotHTML(h)}</div>`).join('');
     }
     $('#btnBuild').disabled = !(state.me && state.enemies.some(Boolean)) || !C;
+    if (!C) return; // поки довідник не завантажився, не затираємо збережений склад
     S.set('dh:lineup', { me: state.me && state.me.id, allies: state.allies.map(h => h && h.id), enemies: state.enemies.map(h => h && h.id), pos: $('#pos').value });
   }
   function setLineup({ me, allies, enemies }) {

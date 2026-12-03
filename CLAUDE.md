@@ -45,7 +45,7 @@ PWA, тобто статичний сайт, який ставиться на An
 | `data.js` | `DH.PROFILE` — кількість магічних, фізичних і чистих здібностей героя (згенеровано з odota/dotaconstants, патч 7.42). `DH.TAGS` — ручні теги загроз (invis, illusions, summons, heal, evasion, silence, hex, passive, physCarry, bkbPierce). `DH.ALIASES` — сленгові та кириличні назви героїв. `DH.COUNTERS` — загроза → контр-предмети з поясненнями. `DH.CONSUMABLES` |
 | `engine.js` | Уся логіка без DOM, працює і в Node: кеш, OpenDota, розбір тексту, загрози, збірки, Gemini, історія |
 | `app.js` | Інтерфейс: навігація, свайпи (CSS scroll-snap), фото, голос (запис → WAV 16 кГц → Gemini; без ключа — Web Speech з 5 варіантами), текст, рендер екранів, автозбереження Кабінету, експорт/імпорт |
-| `sw.js` | Service worker: спершу мережа, без мережі — кеш оболонки. **При зміні файлів збільшуй версію `V`** (зараз `dh-v3`) |
+| `sw.js` | Service worker: спершу мережа, без мережі — кеш оболонки. **При зміні файлів збільшуй версію `V`** (зараз `dh-v4`) |
 | `manifest.webmanifest`, `icons/` | Встановлення як застосунок (іконки згенеровані через PIL) |
 | `README.md` | Інструкція для власника: GitHub Pages, ключ Gemini, Steam ID |
 
