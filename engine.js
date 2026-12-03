@@ -197,6 +197,15 @@
       cached(`${OD}/players/${acc}/heroes`, 60).catch(() => null),
       cached(`${OD}/players/${acc}/matches?hero_id=${heroId}&limit=100&${proj}`, 60).catch(() => null)
     ]);
+    // Нерозібрані (unparsed) матчі приходять без предметів — тоді тягнемо до 10 останніх матчів поштучно
+    if (Array.isArray(matches) && matches.length && !matches.some(m => m.item_0 != null || m.item_1 != null)) {
+      const last = matches.slice(0, 10);
+      const det = await Promise.all(last.map(m => cached(`${OD}/matches/${m.match_id}`, 43200, d => {
+        const p = (d.players || []).find(x => +x.account_id === +acc) || (d.players || []).find(x => x.player_slot === m.player_slot);
+        const o = {}; if (p) for (let i = 0; i < 6; i++) o['item_' + i] = p['item_' + i]; return o;
+      }).catch(() => null)));
+      last.forEach((m, i) => { if (det[i]) Object.assign(m, det[i]); });
+    }
     const itemStats = {};
     let gamesOnHero = 0, winsOnHero = 0;
     if (Array.isArray(matches)) {
@@ -476,6 +485,8 @@
 
   // ---------- Gemini ----------
   DH.MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
+  // Для простого розбору складу (текст, голос): швидко (1–3 с) і не витрачає ліміт основної моделі
+  DH.FAST_MODEL = 'gemini-flash-lite-latest';
   const GEM = 'https://generativelanguage.googleapis.com/v1beta';
   // opt: { schema, media: 'MEDIA_RESOLUTION_HIGH', temperature }
   DH.gemini = async function (key, parts, model, opt) {
@@ -485,17 +496,23 @@
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: gc })
     });
-    let lastErr;
+    let lastErr, quota = 0;
     for (const m of models) {
       const base = { responseMimeType: 'application/json', temperature: opt.temperature ?? 0.3 };
       const gc = Object.assign({}, base);
       if (opt.schema) gc.responseSchema = opt.schema;
       if (opt.media) gc.mediaResolution = opt.media;
+      if (opt.thinking) gc.thinkingConfig = { thinkingLevel: opt.thinking };
       let r = await post(m, gc);
-      // якщо модель не підтримує схему чи роздільність — повторюємо простим запитом
-      if (r.status === 400 && (opt.schema || opt.media)) r = await post(m, base);
+      // якщо модель не підтримує якесь налаштування — повторюємо простим запитом
+      if (r.status === 400 && gc !== base && Object.keys(gc).length > Object.keys(base).length) {
+        const t = await r.text();
+        if (!/API key|API_KEY/i.test(t)) r = await post(m, base);
+        else { throw new Error('Gemini відхилив ключ — перевір його в Кабінеті'); }
+      }
       if (r.status === 404) { lastErr = new Error('Модель ' + m + ' недоступна'); continue; }
-      if (r.status === 429) throw new Error('Безкоштовний ліміт Gemini вичерпано — зачекай хвилину (або до завтра)');
+      // ліміт у кожної моделі свій — пробуємо запасну
+      if (r.status === 429) { quota++; lastErr = new Error('Безкоштовний ліміт Gemini вичерпано — зачекай хвилину (або до завтра)'); continue; }
       if (r.status === 400 || r.status === 401 || r.status === 403) { const t = await r.text(); throw new Error('Gemini відхилив запит (перевір ключ у Кабінеті): ' + t.slice(0, 160)); }
       if (!r.ok) { lastErr = new Error('Gemini: помилка ' + r.status + ' (сервер перевантажений?)'); continue; }
       const d = await r.json();
@@ -516,7 +533,8 @@
   const names = () => DH.C.heroes.map(h => h.name).join(', ');
   // Назви + сленг, щоб Gemini розумів «джагер», «фантомка» тощо
   const namesWithSlang = () => DH.C.heroes.map(h => { const a = (DH.ALIASES[h.key] || []).filter(x => /[а-яіїєґ]/i.test(x)); return a.length ? `${h.name} (${a.join(', ')})` : h.name; }).join('; ');
-  const heroEnum = () => ({ type: 'STRING', enum: DH.C.heroes.map(h => h.name).concat(['unknown']) });
+  // Без enum: схема зі 127 варіантами Google відхиляє («too much branching»). Назви звіряємо самі через byName.
+  const heroEnum = () => ({ type: 'STRING' });
   const byName = (n) => { if (!n || n === 'unknown' || n === 'null') return null; const C = DH.C; const e = C.heroes.find(h => h.name.toLowerCase() === String(n).toLowerCase()); return e || (DH.matchHero(n) || {}).hero || null; };
   DH.heroByName = byName;
   const uniqHeroes = (arr, skip) => { const seen = new Set(skip ? [skip.id] : []); return arr.filter(h => h && !seen.has(h.id) && seen.add(h.id)); };
@@ -545,7 +563,7 @@ ${'${SLANG}'}
 `Користувач описує матч Dota 2 (українською, сленгом, можливо з помилками голосового набору).
 ${LINEUP_RULES.replace('${SLANG}', namesWithSlang())}
 Відповідь — JSON: {"me": "назва", "allies": [..], "enemies": [..]}
-Текст: """${text}"""` }], model, { schema: lineupSchema(false), temperature: 0.1 });
+Текст: """${text}"""` }], model || DH.FAST_MODEL, { schema: lineupSchema(false), temperature: 0.1, thinking: 'low' });
     return toLineup(j);
   };
 
@@ -558,7 +576,7 @@ ${LINEUP_RULES.replace('${SLANG}', namesWithSlang())}
 ${LINEUP_RULES.replace('${SLANG}', namesWithSlang())}
 Відповідь — JSON: {"transcript": "...", "me": "назва", "allies": [..], "enemies": [..]}` },
       { inline_data: { mime_type: mime, data: b64 } }
-    ], model, { schema: lineupSchema(true), temperature: 0.1 });
+    ], model || DH.FAST_MODEL, { schema: lineupSchema(true), temperature: 0.1, thinking: 'low' });
     return toLineup(j);
   };
 
