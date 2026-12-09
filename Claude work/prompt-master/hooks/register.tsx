@@ -16,14 +16,10 @@ const SYSTEM = `Ти — Prompt Master, експерт із промпт-інж�
 - не роздувай: коротка задача лишається короткою.
 Відповідай ЛИШЕ переписаним промптом, без пояснень, лапок і заголовків на кшталт "Ось промпт".`
 
-async function improve($: EngineInterface) {
-  if ((await read($, status)) === 'busy') return
-  const { text } = await $.prompt.read()
-  const raw = text.trim()
-  if (!raw) {
-    $.ui.toast('Prompt Master: спершу напиши промпт у полі введення')
-    return
-  }
+const HINT =
+  'Prompt Master не бачить поле введення (так буває в хмарних сесіях). Напиши: /prompt-master твій промпт'
+
+async function rewrite($: EngineInterface, raw: string): Promise<string | null> {
   await update($, status, () => 'busy')
   $.ui.status('✨ Prompt Master переписує…')
   try {
@@ -36,14 +32,35 @@ async function improve($: EngineInterface) {
     })
     if (!res.isAnswered || !res.text.trim()) {
       $.ui.toast(`Prompt Master: не вийшло (${res.isAnswered ? 'порожня відповідь' : res.reason})`)
-      return
+      return null
     }
-    await update($, original, () => text)
-    await $.prompt.fill({ text: res.text.trim(), mode: 'replace' })
-    $.ui.toast('✨ Промпт покращено. Перевір і надсилай')
+    return res.text.trim()
   } finally {
     await update($, status, () => 'idle')
     $.ui.status(undefined)
+  }
+}
+
+// Кладе покращений текст у поле. Повертає false, якщо поле недоступне.
+async function putInBox($: EngineInterface, before: string, better: string): Promise<boolean> {
+  const filled = await $.prompt.fill({ text: better, mode: 'replace' })
+  if (filled.isFilled) {
+    await update($, original, () => before)
+    $.ui.toast('✨ Промпт покращено. Перевір і надсилай')
+  }
+  return filled.isFilled
+}
+
+async function improveFromBox($: EngineInterface) {
+  if ((await read($, status)) === 'busy') return
+  const { text } = await $.prompt.read()
+  if (!text.trim()) {
+    $.ui.toast(HINT)
+    return
+  }
+  const better = await rewrite($, text.trim())
+  if (better && !(await putInBox($, text, better))) {
+    $.ui.toast('Prompt Master: не вдалося вставити текст у поле. Скористайся /prompt-master твій промпт')
   }
 }
 
@@ -51,15 +68,29 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'prompt-master',
-      description: 'Переписати промпт у полі введення на кращий',
+      description: 'Переписати промпт на кращий: /prompt-master твій промпт',
     })
     await update($, status, () => 'idle')
     return next(e)
   })
 
-  on('command.run', { command: 'prompt-master' }, async $ => {
-    void improve($)
-    return { text: 'Prompt Master переписує промпт у полі введення…' }
+  on('command.run', { command: 'prompt-master' }, async ($, e) => {
+    const raw = e.args.trim()
+    if (!raw) {
+      void improveFromBox($)
+      return { text: 'Prompt Master: пробую взяти текст із поля введення…', isTextDisplayOnly: true }
+    }
+    const better = await rewrite($, raw)
+    if (!better) {
+      return { text: 'Prompt Master: не вдалося переписати промпт. Спробуй ще раз.', isTextDisplayOnly: true }
+    }
+    const isFilled = await putInBox($, raw, better)
+    return {
+      text: isFilled
+        ? `✨ Покращений промпт уже в полі введення. Перевір і надсилай.\n\n${better}`
+        : `✨ Покращений промпт (скопіюй і надішли):\n\n${better}`,
+      isTextDisplayOnly: true,
+    }
   })
 
   on('prompt.submit', ($, e, next) => {
@@ -78,7 +109,7 @@ export const register: Register = on => {
         {isBusy ? (
           <Text dimColor>✨ Prompt Master переписує…</Text>
         ) : (
-          <Button key="pm" label="✨ Prompt Master" onPress={() => improve($)} />
+          <Button key="pm" label="✨ Prompt Master" onPress={() => improveFromBox($)} />
         )}
         {before !== null && !isBusy ? (
           <Button

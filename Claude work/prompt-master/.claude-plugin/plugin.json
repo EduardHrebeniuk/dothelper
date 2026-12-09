@@ -1,1 +1,1 @@
-{ "name": "prompt-master", "version": "0.1.0", "description": "Кнопка Prompt Master: переписує сирий промпт у полі введення на кращий перед надсиланням", "types": "./types/index.d.ts" }
+{ "name": "prompt-master", "version": "0.2.0", "description": "Кнопка Prompt Master: переписує сирий промпт у полі введення на кращий перед надсиланням", "types": "./types/index.d.ts" }
