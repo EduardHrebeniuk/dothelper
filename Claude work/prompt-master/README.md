@@ -4,6 +4,37 @@
 
 - **↩ Повернути оригінал** повертає твій початковий текст.
 - Те саме робить команда `/prompt-master`.
-- Переписує модель Sonnet. Запит іде через твій акаунт Claude, окремих ключів чи оплати не потрібно.
+- Переписує модель Sonnet через твій акаунт Claude: окремі ключі чи оплата не потрібні.
 
-Встановлення: поклади цю папку в `~/.claude/dev-mods/<будь-яка-папка>/prompt-master/` або запусти `claude --plugin-dir "<шлях до prompt-master>"`.
+## Встановлення (один раз, для всіх проєктів на ПК)
+
+У Claude Code в терміналі введи:
+
+```
+/plugin install prompt-master --marketplace EduardHrebeniuk/prompt-master
+```
+
+На питання `Add marketplace?` відповідай `y`, потім обери scope **user** (Enter).
+
+Або з командного рядка:
+
+```bash
+claude plugin install prompt-master --marketplace EduardHrebeniuk/prompt-master
+```
+
+У десктопному застосунку, де `/plugin` не працює: натисни **+** біля поля введення → **Plugins** → **Add marketplace** → `EduardHrebeniuk/prompt-master` → **Add plugin**.
+
+Репозиторій приватний, тож на комп'ютері має бути вхід у GitHub для git (SSH-ключ або `gh auth login`, потім `gh auth setup-git`).
+
+## Хмарні сесії (claude.ai/code)
+
+Додай у файл `.claude/settings.json` репозиторію проєкту:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "prompt-master": { "source": { "source": "github", "repo": "EduardHrebeniuk/prompt-master" } }
+  },
+  "enabledPlugins": { "prompt-master@prompt-master": true }
+}
+```
