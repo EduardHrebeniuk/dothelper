@@ -66,31 +66,8 @@ async function improveFromBox($: EngineInterface) {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({
-      name: 'prompt-master',
-      description: 'Переписати промпт на кращий: /prompt-master твій промпт',
-    })
     await update($, status, () => 'idle')
     return next(e)
-  })
-
-  on('command.run', { command: 'prompt-master' }, async ($, e) => {
-    const raw = e.args.trim()
-    if (!raw) {
-      void improveFromBox($)
-      return { text: 'Prompt Master: пробую взяти текст із поля введення…', isTextDisplayOnly: true }
-    }
-    const better = await rewrite($, raw)
-    if (!better) {
-      return { text: 'Prompt Master: не вдалося переписати промпт. Спробуй ще раз.', isTextDisplayOnly: true }
-    }
-    const isFilled = await putInBox($, raw, better)
-    return {
-      text: isFilled
-        ? `✨ Покращений промпт уже в полі введення. Перевір і надсилай.\n\n${better}`
-        : `✨ Покращений промпт (скопіюй і надішли):\n\n${better}`,
-      isTextDisplayOnly: true,
-    }
   })
 
   on('prompt.submit', ($, e, next) => {
