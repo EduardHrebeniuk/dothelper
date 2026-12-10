@@ -45,4 +45,4 @@ claude plugin install prompt-master --marketplace EduardHrebeniuk/prompt-master
 
 ## Тільки скіл (claude.ai: Налаштування → Можливості → Skills)
 
-Завантаж архів `prompt-master-skill.zip` (папка `skills/prompt-master`).
+Завантаж архів `prompt-master-plugin.zip` на сторінці «Плагіни».
